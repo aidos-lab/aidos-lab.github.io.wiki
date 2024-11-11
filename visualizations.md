@@ -150,3 +150,232 @@ pl.show()
 ```
 
 ![](visualizations_files/figure-commonmark/cell-4-output-1.png)
+
+## Mitsuba renderer
+
+The Mitsuba renderer is a full fledged rendering engine. We will render
+the point clouds and the simplicial complex again and it will showcase
+the complexity.
+
+Each scene in Mitsuba consists of a prefixed set of objects. The
+`integrator` defines how each ray emitted in the scene is tracked on its
+path to the `sensor`, which is the camera. A `bsdf` is a material, rough
+or smooth plastic for instance, which comes with a set of properties. An
+`emitter` is a light source, which emits a type of light.
+
+As an illustration, a simple scene with a sphere looks like the
+following.
+
+``` python
+import mitsuba as mi
+import drjit as dr
+from matplotlib import pyplot as plt
+
+mi.set_variant("llvm_ad_rgb")
+import numpy as np
+
+COLOR = [0.1, 0.27, 0.86]
+
+scene = mi.load_dict(
+    {
+        "type": "scene",
+        "integrator": {"type": "path"},
+        "emitter": {
+            "type": "constant",
+            "radiance": {
+                "type": "rgb",
+                "value": [1,1,1],
+            },
+        },
+        "sensor": {
+            "type": "perspective",
+            "to_world": mi.ScalarTransform4f.look_at(
+                origin=[0, 10, 5], target=[0, 0, 0], up=[0, 0, 1]
+            ),
+            # "fov": 45,
+            "film": {
+                "type": "hdrfilm",
+                "pixel_format": "rgb",
+                "width": 1920,
+                "height": 1080,
+                "rfilter": {
+                    "type": "tent",
+                },
+            },
+        },
+    'sphere_1': {
+          'type': 'sphere',
+          'to_world': mi.ScalarTransform4f.scale([1, 1, 1]).translate([0, 0, 1]),
+          "material": {
+                    "type": "diffuse",
+                    "reflectance": {"type": "rgb", "value": COLOR},
+                },
+      },
+        "ground_plane": {
+            "type": "rectangle",
+            "to_world": mi.ScalarTransform4f.translate([0, 0, -0.25]).scale([3, 2, 1]),
+            "material": {
+                "type": "diffuse",
+                "reflectance": {
+                    "type": "rgb",
+                    "value": 0.75,
+                },
+            },
+        },
+        "emitter_plane": {
+            "type": "rectangle",
+            "to_world": mi.ScalarTransform4f.translate([0, 0.0, 5])
+            .scale(2.0)
+            .rotate([1, 0, 0], 2.0),
+            "flip_normals": True,
+            "emitter": {
+                "type": "area",
+                "radiance": {
+                    "type": "rgb",
+                    "value": 5,
+                },
+            },
+        },
+    }
+)
+
+img = mi.render(scene, spp=8)
+plt.axis("off")
+plt.imshow(mi.util.convert_to_bitmap(img))
+```
+
+![](visualizations_files/figure-commonmark/cell-5-output-1.png)
+
+The next section will go over each component in the scene.
+
+### Integrator
+
+Defaults to path type integrator and can be left on default for most
+purposes.
+
+### Sensor
+
+The sensor is the camera and the location of the camera is controlled
+with the `to_world` transform. The origin is where the camera is located
+and the target is what the camera looks at.
+
+### Emitters
+
+In this scene there are two emitters (lights), the first is constant
+emitter that provides a global illumination, as a room. The color is
+controlled with the rgb values. The second emitter is a plane that
+creates the shadow. The plane is located above the scene and the flipped
+normals ensure that the light shines down onto the scene. A diffuse
+shadow is created since the light is emitted from each point in the
+plane, the size of the plane controls the sharpness of the plane.
+
+### Shpere and ground plane
+
+The ground plane is a light gray material with a diffuse type material
+that makes the ground non-reflective. For the material of the sphere we
+also use a diffuse material with a blue color.
+
+### Rendering
+
+The `spp` (samples per pixel) argument in the render command at the end
+controls how high the quality of the render is, at the cost of time.
+
+## Render a point cloud
+
+We will render the same point clouds as with Pyvista. The difference is
+that we will have to place each shpere “by hand” in the scene, create
+the lighting and set up the camera, which was all accounted for my
+pyvista. The ground plane is set at `z=0` and the unit cube is added on
+top.
+
+``` python
+import numpy as np 
+import mitsuba as mi
+import drjit as dr
+from matplotlib import pyplot as plt
+
+mi.set_variant("llvm_ad_rgb")
+
+
+
+
+
+# Generate random data
+point_cloud = np.random.uniform(size=(1000,3))
+
+pc_dict = {}
+for idx, point in enumerate(point_cloud): 
+    x,y,z = point 
+    pc_dict[f"point_{idx}"] = { 'type': 'sphere',
+                               'radius':.05,
+        'to_world': mi.ScalarTransform4f.translate([x, y, z]),
+        "material": {
+                  "type": "diffuse",
+                  "reflectance": {"type": "rgb", "value": COLOR},
+              }
+      }
+
+COLOR = [0.1, 0.27, 0.86]
+#
+scene = mi.load_dict(
+    {
+        "type": "scene",
+        "integrator": {"type": "path"},
+        "emitter": {
+            "type": "constant",
+            "radiance": {
+                "type": "rgb",
+                "value": [1,1,1],
+            },
+        },
+        "sensor": {
+            "type": "perspective",
+            "to_world": mi.ScalarTransform4f.look_at(
+                origin=[0, 5, 2], target=[0, 0, 0], up=[0, 0, 1]
+            ),
+            # "fov": 45,
+            "film": {
+                "type": "hdrfilm",
+                "pixel_format": "rgb",
+                "width": 2*1920,
+                "height": 2*1080,
+                "rfilter": {
+                    "type": "tent",
+                },
+            },
+        },
+        "ground_plane": {
+            "type": "rectangle",
+            "to_world": mi.ScalarTransform4f.translate([0, 0, -0.1]).scale([3, 2, 1]),
+            "material": {
+                "type": "diffuse",
+                "reflectance": {
+                    "type": "rgb",
+                    "value": 0.75,
+                },
+            },
+        },
+        **pc_dict,
+        "emitter_plane": {
+            "type": "rectangle",
+            "to_world": mi.ScalarTransform4f.translate([0, 0.0, 5])
+            .scale(2.0)
+            .rotate([1, 0, 0], 2.0),
+            "flip_normals": True,
+            "emitter": {
+                "type": "area",
+                "radiance": {
+                    "type": "rgb",
+                    "value": 5,
+                },
+            },
+        },
+    } 
+)
+
+img = mi.render(scene, spp=64)
+plt.axis("off")
+plt.imshow(mi.util.convert_to_bitmap(img))
+```
+
+![](visualizations_files/figure-commonmark/cell-6-output-1.png)
